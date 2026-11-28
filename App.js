@@ -776,17 +776,17 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
 
       const homeGoals = p.goals?.home;
       const awayGoals = p.goals?.away;
-      const validGoals = value => /^\d+$/.test(String(value ?? ''));
-      const predictedScore =
-        validGoals(homeGoals) && validGoals(awayGoals)
-          ? `${homeGoals}-${awayGoals}`
-          : 'غير متاح';
+      const expectedGoals = {
+        home: homeGoals != null && String(homeGoals).trim() !== '' ? String(homeGoals) : null,
+        away: awayGoals != null && String(awayGoals).trim() !== '' ? String(awayGoals) : null
+      };
 
       const h2hItems = Array.isArray(item.h2h) ? item.h2h : [];
 
       result = {
         success: true,
-        predicted_score: predictedScore,
+        predicted_score: 'غير متاح',
+        expected_goals: expectedGoals,
         probabilities: {
           home_win: parsePercent(percent.home),
           draw: parsePercent(percent.draw),
@@ -1148,8 +1148,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
               </View>
 
               {prediction.result?.success ? (() => {
-                const scoreParts = String(prediction.result.predicted_score || '')
-                  .match(/^\s*(\d+)\s*-\s*(\d+)\s*$/);
+                const expectedGoals = prediction.result.expected_goals || {};
                 const probabilities = prediction.result.probabilities || {};
                 return (
                   <View style={{
@@ -1168,7 +1167,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                         {match.home}
                       </Text>
                       <Text style={{ color: GREEN, fontSize: 21, fontWeight: '900', marginTop: 5 }}>
-                        {scoreParts?.[1] ?? '—'}
+                        {expectedGoals.home ?? '—'}
                       </Text>
                       <Text style={{ color: MUTED, fontSize: 10 }}>Expected Goals</Text>
                       <Text style={{ color: '#65D98B', fontSize: 13, fontWeight: '900', marginTop: 5 }}>
@@ -1179,7 +1178,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
 
                     <View style={{ alignItems: 'center', paddingHorizontal: 8 }}>
                       <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '900' }}>
-                        {scoreParts ? prediction.result.predicted_score : '—'}
+                        {'—'}
                       </Text>
                       <Text style={{ color: '#FFD166', fontSize: 13, fontWeight: '900', marginTop: 7 }}>
                         {probabilities.draw != null ? `${probabilities.draw}%` : '—'}
@@ -1192,7 +1191,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                         {match.away}
                       </Text>
                       <Text style={{ color: GREEN, fontSize: 21, fontWeight: '900', marginTop: 5 }}>
-                        {scoreParts?.[2] ?? '—'}
+                        {expectedGoals.away ?? '—'}
                       </Text>
                       <Text style={{ color: MUTED, fontSize: 10 }}>Expected Goals</Text>
                       <Text style={{ color: '#65D98B', fontSize: 13, fontWeight: '900', marginTop: 5 }}>
