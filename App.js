@@ -41,6 +41,32 @@ const BG = '#070B09';
 const PANEL = '#111A15';
 const MUTED = '#91A398';
 
+const translateFixtureStatus = (code) => {
+  const statuses = {
+    NS: 'لم تبدأ بعد',
+    TBD: 'موعد المباراة غير محدد',
+    '1H': 'الشوط الأول',
+    HT: 'استراحة بين الشوطين',
+    '2H': 'الشوط الثاني',
+    ET: 'وقت إضافي',
+    BT: 'استراحة قبل الوقت الإضافي',
+    P: 'ركلات الترجيح',
+    SUSP: 'معلّقة',
+    INT: 'توقفت مؤقتًا',
+    FT: 'انتهت',
+    AET: 'انتهت بعد وقت إضافي',
+    PEN: 'انتهت بركلات الترجيح',
+    PST: 'تأجلت',
+    CANC: 'أُلغيت',
+    ABD: 'توقفت',
+    AWD: 'فوز اعتباري',
+    WO: 'فوز بالانسحاب',
+    LIVE: 'مباشرة',
+  };
+
+  return statuses[code] || '';
+};
+
 const TeamLogo = ({ uri, fallbackUri, size = 42, style }) => {
   const [failed, setFailed] = useState(false);
   const [fallbackFailed, setFallbackFailed] = useState(false);
@@ -3439,32 +3465,6 @@ export default function App() {
   const STATS_API_URL = 'https://charara-standings-api.hasnnoui73.workers.dev/';
   const AFCON_API_URL = 'https://charara-sport-standings-api.hasnnoui73.workers.dev/';
   const MATCHES_API_URL = 'https://charara-matches-api.hasnnoui73.workers.dev/';
-
-  const translateFixtureStatus = (code) => {
-    const statuses = {
-      NS: 'لم تبدأ بعد',
-      TBD: 'موعد المباراة غير محدد',
-      '1H': 'الشوط الأول',
-      HT: 'استراحة بين الشوطين',
-      '2H': 'الشوط الثاني',
-      ET: 'وقت إضافي',
-      BT: 'استراحة قبل الوقت الإضافي',
-      P: 'ركلات الترجيح',
-      SUSP: 'معلّقة',
-      INT: 'توقفت مؤقتًا',
-      FT: 'انتهت',
-      AET: 'انتهت بعد وقت إضافي',
-      PEN: 'انتهت بركلات الترجيح',
-      PST: 'تأجلت',
-      CANC: 'أُلغيت',
-      ABD: 'توقفت',
-      AWD: 'فوز اعتباري',
-      WO: 'فوز بالانسحاب',
-      LIVE: 'مباشرة',
-    };
-
-    return statuses[code] || '';
-  };
 
   const findMatchingFixture = async (home, away, date, localTime) => {
     try {
