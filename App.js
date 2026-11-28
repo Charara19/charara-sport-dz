@@ -4612,14 +4612,22 @@ useEffect(() => {
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => { if (match.streamUrl && /^https?:\/\//i.test(match.streamUrl)) { openMatchInsideApp(match.streamUrl); } else { Alert.alert('البث غير متاح', 'لا يتوفر رابط بث رسمي ومعتمد لهذه المباراة حالياً.'); } }}
-              style={{ backgroundColor: '#00E676', borderRadius: 13, padding: 13, alignItems: 'center', marginTop: 10 }}
-            >
-              <Text style={{ color: '#07140B', fontWeight: '900', fontSize: 13 }}>
-                ▶ مشاهدة البث الرسمي
+            {match.streamVerified === true &&
+            typeof match.streamUrl === 'string' &&
+            /^https?:\/\//i.test(match.streamUrl) ? (
+              <TouchableOpacity
+                onPress={() => openMatchInsideApp(match.streamUrl)}
+                style={{ backgroundColor: '#00E676', borderRadius: 13, padding: 13, alignItems: 'center', marginTop: 10 }}
+              >
+                <Text style={{ color: '#07140B', fontWeight: '900', fontSize: 13 }}>
+                  ▶ مشاهدة البث الرسمي
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={{ color: MUTED, fontSize: 11, textAlign: 'center', marginTop: 12 }}>
+                لا يتوفر بث رسمي حالياً
               </Text>
-            </TouchableOpacity>
+            )}
           </View>
         ))
       )}
@@ -5986,12 +5994,20 @@ const maxCol = Math.max(...pitchPlayers.map(p => p.col));
               <Text style={{ color: '#FFFFFF', fontWeight: '900' }}>← العودة إلى المباريات</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => { if (selectedMatch.streamUrl && /^https?:\/\//i.test(selectedMatch.streamUrl)) { openMatchInsideApp(selectedMatch.streamUrl); } else { Alert.alert('البث غير متاح', 'لا يتوفر رابط بث رسمي ومعتمد لهذه المباراة حالياً.'); } }}
-              style={{ backgroundColor: '#153D27', borderRadius: 10, padding: 13, alignItems: 'center', marginTop: 10 }}
-            >
-              <Text style={{ color: GREEN, fontWeight: '900' }}>▶ مشاهدة البث الرسمي</Text>
-            </TouchableOpacity>
+            {selectedMatch.streamVerified === true &&
+            typeof selectedMatch.streamUrl === 'string' &&
+            /^https?:\/\//i.test(selectedMatch.streamUrl) ? (
+              <TouchableOpacity
+                onPress={() => openMatchInsideApp(selectedMatch.streamUrl)}
+                style={{ backgroundColor: '#153D27', borderRadius: 10, padding: 13, alignItems: 'center', marginTop: 10 }}
+              >
+                <Text style={{ color: GREEN, fontWeight: '900' }}>▶ مشاهدة البث الرسمي</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={{ color: MUTED, fontSize: 11, textAlign: 'center', marginTop: 12 }}>
+                لا يتوفر بث رسمي حالياً
+              </Text>
+            )}
                   </>
         ) : tab === 'الرئيسية' ? (
           <Home />
