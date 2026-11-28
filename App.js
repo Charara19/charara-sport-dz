@@ -4639,7 +4639,13 @@ useEffect(() => {
             (selectedMatchStatusFilter === 'live' && isLiveMatch(match)) ||
             (selectedMatchStatusFilter === 'upcoming' && isUpcomingMatch(match)) ||
             (selectedMatchStatusFilter === 'finished' && isFinishedMatch(match)))
-        ).map((match, index) => (
+        ).sort((a, b) => {
+          const rank = match =>
+            isLiveMatch(match) ? 0 :
+            isUpcomingMatch(match) ? 1 :
+            isFinishedMatch(match) ? 2 : 3;
+          return rank(a) - rank(b);
+        }).map((match, index) => (
           <View
             key={`${match.url}-${index}`}
             style={{
