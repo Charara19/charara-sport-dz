@@ -3124,6 +3124,7 @@ export default function App() {
   const [matchesError, setMatchesError] = useState('');
   const [matchDay, setMatchDay] = useState('today');
   const [selectedLeagueFilter, setSelectedLeagueFilter] = useState('الكل');
+  const [selectedMatchStatusFilter, setSelectedMatchStatusFilter] = useState('all');
   const [selectedMatch, setSelectedMatch] = useState(null);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [openedMatchSections, setOpenedMatchSections] = useState({});
@@ -4345,6 +4346,19 @@ useEffect(() => {
     </>
   );
 
+  const getMatchStatusCode = match =>
+    String(match.apiSportsFixture?.fixture?.status?.short || '').toUpperCase();
+
+  const isLiveMatch = match =>
+    ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'SUSP', 'INT', 'LIVE']
+      .includes(getMatchStatusCode(match));
+
+  const isUpcomingMatch = match =>
+    ['NS', 'TBD'].includes(getMatchStatusCode(match));
+
+  const isFinishedMatch = match =>
+    ['FT', 'AET', 'PEN', 'AWD', 'WO'].includes(getMatchStatusCode(match));
+
   const MatchesPage = () => (
     <>
       <View style={{
@@ -4497,6 +4511,70 @@ useEffect(() => {
         </View>
       </View>
 
+      <View style={{ marginBottom: 17 }}>
+        <Text style={{
+          color: '#FFFFFF',
+          fontSize: 14,
+          fontWeight: '900',
+          textAlign: 'right',
+          marginBottom: 11,
+        }}>
+          📊 تصنيف المباريات
+        </Text>
+        <View style={{
+          flexDirection: 'row-reverse',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}>
+          {[
+            { key: 'live', label: '🔴 المباشرة', test: isLiveMatch },
+            { key: 'upcoming', label: '🕒 القادمة', test: isUpcomingMatch },
+            { key: 'finished', label: '🏁 المنتهية', test: isFinishedMatch },
+            { key: 'all', label: '🌍 جميع المباريات', test: () => true },
+          ].map(item => {
+            const leagueMatches = matches.filter(match =>
+              selectedLeagueFilter === 'الكل' ||
+              (match.league || 'غير محدد') === selectedLeagueFilter
+            );
+            const count = leagueMatches.filter(item.test).length;
+            const active = selectedMatchStatusFilter === item.key;
+
+            return (
+              <TouchableOpacity
+                key={item.key}
+                onPress={() => setSelectedMatchStatusFilter(item.key)}
+                style={{
+                  backgroundColor: active ? '#00E676' : '#111F16',
+                  borderColor: active ? '#00E676' : '#31543B',
+                  borderWidth: 1,
+                  borderRadius: 13,
+                  paddingVertical: 10,
+                  paddingHorizontal: 13,
+                  flexDirection: 'row-reverse',
+                  alignItems: 'center',
+                  gap: 7,
+                }}
+              >
+                <Text style={{
+                  color: active ? '#07140B' : '#DCE9DF',
+                  fontWeight: '900',
+                  fontSize: 11,
+                }}>
+                  {item.label}
+                </Text>
+                <Text style={{
+                  color: active ? '#07140B' : '#00E676',
+                  fontWeight: '900',
+                  fontSize: 11,
+                }}>
+                  {count}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
       <TouchableOpacity
         onPress={() => fetchMatches(matchDay)}
         disabled={matchesLoading}
@@ -4541,10 +4619,26 @@ useEffect(() => {
           <Text style={styles.emptyIcon}>⚽</Text>
           <Text style={styles.emptyTitle}>لا توجد مباريات متاحة</Text>
         </View>
+      ) : matches.filter(match =>
+        (selectedLeagueFilter === 'الكل' ||
+          (match.league || 'غير محدد') === selectedLeagueFilter) &&
+        (selectedMatchStatusFilter === 'all' ||
+          (selectedMatchStatusFilter === 'live' && isLiveMatch(match)) ||
+          (selectedMatchStatusFilter === 'upcoming' && isUpcomingMatch(match)) ||
+          (selectedMatchStatusFilter === 'finished' && isFinishedMatch(match)))
+      ).length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyIcon}>⚽</Text>
+          <Text style={styles.emptyTitle}>لا توجد مباريات ضمن هذا التصنيف</Text>
+        </View>
       ) : (
         matches.filter(match =>
-          selectedLeagueFilter === 'الكل' ||
-          (match.league || 'غير محدد') === selectedLeagueFilter
+          (selectedLeagueFilter === 'الكل' ||
+            (match.league || 'غير محدد') === selectedLeagueFilter) &&
+          (selectedMatchStatusFilter === 'all' ||
+            (selectedMatchStatusFilter === 'live' && isLiveMatch(match)) ||
+            (selectedMatchStatusFilter === 'upcoming' && isUpcomingMatch(match)) ||
+            (selectedMatchStatusFilter === 'finished' && isFinishedMatch(match)))
         ).map((match, index) => (
           <View
             key={`${match.url}-${index}`}
