@@ -477,6 +477,66 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
     .replace(/\b(fc|cf|sc|ac|as)\b/g, '')
     .replace(/[^a-z0-9]/g, '');
 
+  // أسماء بديلة موحدة للتعرف على الفرق بين مصادر البيانات
+  const teamNameAliasGroups = [
+    ['paris saint germain', 'paris saint-germain', 'psg', 'paris sg'],
+    ['bayern munich', 'bayern münchen', 'fc bayern munich', 'fc bayern münchen'],
+    ['inter milan', 'internazionale'],
+    ['atletico madrid', 'atletico de madrid', 'atleti'],
+    ['manchester united', 'man united', 'man utd', 'manutd'],
+    ['manchester city', 'man city', 'mancity'],
+    ['tottenham hotspur', 'tottenham', 'spurs'],
+    ['newcastle united', 'newcastle'],
+    ['west ham united', 'west ham'],
+    ['wolverhampton wanderers', 'wolves'],
+    ['brighton and hove albion', 'brighton'],
+    ['nottingham forest', 'nottm forest'],
+    ['borussia dortmund', 'dortmund', 'bvb'],
+    ['borussia monchengladbach', 'monchengladbach', 'gladbach'],
+    ['rb leipzig', 'rasenballsport leipzig'],
+    ['bayer leverkusen', 'leverkusen'],
+    ['real madrid', 'real madrid cf'],
+    ['barcelona', 'fc barcelona', 'barca'],
+    ['juventus', 'juve'],
+    ['ac milan'],
+    ['roma', 'as roma'],
+    ['napoli', 'ssc napoli'],
+    ['sporting cp', 'sporting lisbon', 'sporting clube de portugal'],
+    ['benfica', 'sl benfica'],
+    ['porto', 'fc porto'],
+    ['ajax', 'afc ajax'],
+    ['psv', 'psv eindhoven'],
+    ['feyenoord', 'feyenoord rotterdam'],
+    ['galatasaray', 'galatasaray sk'],
+    ['fenerbahce', 'fenerbahce sk'],
+    ['besiktas', 'besiktas jk'],
+    ['al hilal', 'al-hilal'],
+    ['al nassr', 'al-nassr'],
+    ['al ahli'],
+    ['al ittihad', 'al-ittihad'],
+    ['inter miami', 'inter miami cf'],
+    ['los angeles fc', 'la fc'],
+    ['la galaxy', 'los angeles galaxy'],
+    ['ivory coast', 'cote divoire'],
+    ['south korea', 'korea republic', 'republic of korea'],
+    ['north korea', 'korea dpr'],
+    ['turkiye', 'turkey'],
+    ['czechia', 'czech republic'],
+    ['uae', 'united arab emirates'],
+    ['cape verde', 'cabo verde'],
+  ];
+
+  const getTeamNameVariants = name => {
+    const normalized = normalizeTeamName(name);
+    const group = teamNameAliasGroups.find(items =>
+      items.some(item => normalizeTeamName(item) === normalized)
+    );
+    return new Set([
+      normalized,
+      ...(group || []).map(normalizeTeamName),
+    ]);
+  };
+
   const resolveTeamId = async teamName => {
     const normalized = normalizeTeamName(teamName);
     if (!normalized) throw new Error('اسم الفريق غير صالح');
@@ -546,8 +606,13 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
     }
 
     const original = String(teamName || '').trim();
+    const aliasGroup = teamNameAliasGroups.find(items =>
+      items.some(item => normalizeTeamName(item) === normalized)
+    ) || [];
+
     const queryVariants = [...new Set([
       original,
+      ...aliasGroup,
       original.replace(/-/g, ' '),
       original.replace(/\bMoscow\b/gi, 'Moskva'),
       original.replace(/\bMoskva\b/gi, 'Moscow'),
@@ -555,11 +620,11 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
       original.replace(/\bSt\.\s*/gi, 'Saint '),
     ].filter(Boolean))];
 
+    const normalizedVariants = getTeamNameVariants(original);
     const excluded = /(women|woman|ladies|youth|reserve|u19|u20|u21|u23|ii|iii)/i;
-    const normalizedVariants = new Set(queryVariants.map(normalizeTeamName));
     let possible = [];
 
-    // ابدأ بالاسم الأصلي، ولا تستخدم البدائل إلا عند الحاجة.
+    // ابحث بالاسم الأصلي أولاً، ثم جرّب الأسماء البديلة عند الحاجة.
     for (const query of queryVariants) {
       try {
         const response = await fetch(
@@ -567,13 +632,17 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
           encodeURIComponent(query) + '&limit=50'
         );
         if (!response.ok) continue;
+
         const data = await response.json();
         const teams = Array.isArray(data.teams) ? data.teams : [];
+
         const exactMatches = teams.filter(team =>
-          team && team.id &&
+          team &&
+          team.id &&
           !excluded.test(team.name || '') &&
-          normalizeTeamName(team.name) === normalizeTeamName(query)
+          normalizedVariants.has(normalizeTeamName(team.name))
         );
+
         if (exactMatches.length) {
           possible = [...new Map(
             exactMatches.map(team => [String(team.id), team])
@@ -588,19 +657,27 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
     const verifiedCandidates = (await Promise.all(
       possible.map(async team => {
         try {
-          const response = await fetch(apiUrl + 'teams/details/' + team.id);
+          const response = await fetch(
+            apiUrl + 'teams/details/' + team.id
+          );
           if (!response.ok) return null;
+
           const details = await response.json();
           const info = details.team?.team;
           const leagues = details.team?.leagues || [];
-          if (!info || Number(info.id) !== Number(team.id) ||
-              !normalizedVariants.has(normalizeTeamName(info.name)) ||
-              leagues.length === 0 ||
-              leagues.some(league =>
-                /(women|woman|ladies)/i.test(league.name || '')
-              )) {
+
+          if (
+            !info ||
+            Number(info.id) !== Number(team.id) ||
+            !normalizedVariants.has(normalizeTeamName(info.name)) ||
+            leagues.length === 0 ||
+            leagues.some(league =>
+              /(women|woman|ladies)/i.test(league.name || '')
+            )
+          ) {
             return null;
           }
+
           return team;
         } catch (error) {
           return null;
@@ -614,7 +691,6 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
     sportLogoIdsCacheRef.current[normalized] = candidate.id;
     return candidate.id;
   };
-
   useEffect(() => {
     let active = true;
 
