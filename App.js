@@ -4648,7 +4648,7 @@ useEffect(() => {
               padding: 18,
               marginBottom: 16,
               borderWidth: (favoriteTeams.includes(match.home) || favoriteTeams.includes(match.away)) ? 2 : 1,
-              borderColor: (favoriteTeams.includes(match.home) || favoriteTeams.includes(match.away)) ? '#FFD700' : (/الشوط الأول|الشوط الثاني|استراحة بين الشوطين|وقت إضافي|ركلات الترجيح|مباشرة/.test(String(match.status || '')) ? GREEN : '#28543A'),
+              borderColor: (favoriteTeams.includes(match.home) || favoriteTeams.includes(match.away)) ? '#FFD700' : (isLiveMatch(match) ? '#FF4757' : '#28543A'),
               shadowColor: GREEN,
               shadowOpacity: 0.12,
               shadowRadius: 8,
@@ -4662,10 +4662,18 @@ useEffect(() => {
                   {match.league || 'بطولة أخرى'}
                 </Text>
               </View>
-              {/الشوط الأول|الشوط الثاني|استراحة بين الشوطين|وقت إضافي|ركلات الترجيح|مباشرة/.test(String(match.status || '')) ? (
-                <View style={{ backgroundColor: '#153D27', borderColor: GREEN, borderWidth: 1, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, marginRight: 8, flexDirection: 'row', alignItems: 'center' }}>
-                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: GREEN, marginRight: 5 }} />
-                  <Text style={{ color: GREEN, fontSize: 10, fontWeight: '900' }}>مباشر الآن</Text>
+              {isLiveMatch(match) ? (
+                <View style={{ backgroundColor: '#3A1117', borderColor: '#FF4757', borderWidth: 1, borderRadius: 20, paddingHorizontal: 11, paddingVertical: 6, marginRight: 8, flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#FF4757', marginRight: 6 }} />
+                  <Text style={{ color: '#FF6875', fontSize: 11, fontWeight: '900' }}>
+                    {getMatchStatusCode(match) === 'HT'
+                      ? 'استراحة'
+                      : getMatchStatusCode(match) === 'SUSP' || getMatchStatusCode(match) === 'INT'
+                        ? 'متوقفة'
+                        : match.apiSportsFixture?.fixture?.status?.elapsed != null
+                          ? `مباشر · ${match.apiSportsFixture.fixture.status.elapsed}′`
+                          : 'مباشر الآن'}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -4682,7 +4690,7 @@ useEffect(() => {
                 </TouchableOpacity>
               </View>
               <View style={{ backgroundColor: '#07100A', paddingHorizontal: 19, paddingVertical: 14, borderRadius: 16, borderWidth: 1.5, borderColor: GREEN, minWidth: 84, alignItems: 'center' }}>
-                <Text style={{ color: GREEN, fontSize: 17, fontWeight: '900', writingDirection: 'ltr' }}>
+                <Text style={{ color: isLiveMatch(match) ? '#FF6875' : GREEN, fontSize: 23, fontWeight: '900', writingDirection: 'ltr' }}>
                   {Array.isArray(match.score) && match.score.length >= 2
                     ? `${match.score[0]} - ${match.score[1]}`
                     : 'VS'}
