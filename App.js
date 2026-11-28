@@ -216,10 +216,114 @@ const officialSportsChannels = [
 
 const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
   const [predictionStates, setPredictionStates] = useState({});
+  const [predictionMatches, setPredictionMatches] = useState([]);
+  const [matchesLoading, setMatchesLoading] = useState(true);
+  const [matchesError, setMatchesError] = useState('');
   const [predictionHistory, setPredictionHistory] = useState([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const teamIdsCacheRef = useRef({});
   const predictionHistoryKey = '@charara/prediction_accuracy_v1';
+
+  // جلب مستقل لمباريات اليوم واليومين التاليين
+  useEffect(() => {
+    let active = true;
+
+    const loadPredictionFixtures = async () => {
+      setMatchesLoading(true);
+      setMatchesError('');
+
+      const allowedLeagueIds = new Set([
+        1, 2, 3, 5, 6, 8, 9, 12, 17, 18, 24, 36, 39, 61, 78, 88,
+        89, 95, 99, 100, 101, 135, 140, 141,
+        186, 187, 201, 236, 324, 334, 336,
+        399, 411, 403, 435, 436, 514, 570,
+        66, 828, 887, 848
+      ]);
+      const womenPattern = /women|woman|ladies/i;
+      const seenIds = new Set();
+      const collected = [];
+      const errors = [];
+
+      for (let offset = 0; offset < 3; offset += 1) {
+        const date = new Date();
+        date.setHours(12, 0, 0, 0);
+        date.setDate(date.getDate() + offset);
+        const targetDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+        try {
+          const response = await fetch(`${matchesApiUrl}fixtures?date=${targetDate}`);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          const fixtures = data?.data?.response;
+
+          if (!data?.success || !Array.isArray(fixtures)) {
+            throw new Error(data?.error || 'بيانات المباريات غير صالحة');
+          }
+
+          fixtures.forEach(item => {
+            const fixture = item?.fixture;
+            const fixtureId = Number(fixture?.id);
+            const home = item?.teams?.home;
+            const away = item?.teams?.away;
+            const league = item?.league;
+
+            if (
+              !Number.isSafeInteger(fixtureId) ||
+              seenIds.has(fixtureId) ||
+              !allowedLeagueIds.has(Number(league?.id)) ||
+              !home?.name ||
+              !away?.name ||
+              womenPattern.test(`${home.name} ${away.name} ${league?.name || ''}`)
+            ) return;
+
+            seenIds.add(fixtureId);
+            const kickoffDate = new Date(fixture.date);
+            const time = Number.isNaN(kickoffDate.getTime())
+              ? '--:--'
+              : `${String(kickoffDate.getHours()).padStart(2, '0')}:${String(kickoffDate.getMinutes()).padStart(2, '0')}`;
+            const homeScore = item.goals?.home;
+            const awayScore = item.goals?.away;
+
+            collected.push({
+              home: home.name,
+              away: away.name,
+              homeTeamId: home.id || null,
+              awayTeamId: away.id || null,
+              homeLogo: home.logo || (home.id ? `https://charara-standings-api.hasnnoui73.workers.dev/teams/${home.id}/logo` : ''),
+              awayLogo: away.logo || (away.id ? `https://charara-standings-api.hasnnoui73.workers.dev/teams/${away.id}/logo` : ''),
+              league: league?.name || 'بطولة أخرى',
+              leagueLogo: league?.logo || '',
+              time,
+              score: homeScore == null || awayScore == null ? null : [String(homeScore), String(awayScore)],
+              status: translateFixtureStatus(fixture.status?.short) || fixture.status?.long || 'موعد المباراة',
+              url: `apifootball:${fixtureId}`,
+              matchDate: targetDate,
+              isApiSportsFixture: true,
+              apiSportsFixtureId: fixtureId,
+              apiSportsFixture: item,
+              streamUrl: null
+            });
+          });
+        } catch (error) {
+          errors.push(`${targetDate}: ${error.message}`);
+        }
+      }
+
+      if (!active) return;
+      setPredictionMatches(collected);
+      setMatchesError(collected.length ? '' : (errors[0] || 'لا توجد مباريات متاحة حالياً'));
+      setMatchesLoading(false);
+    };
+
+    if (matchesApiUrl) {
+      loadPredictionFixtures();
+    } else {
+      setMatchesError('مصدر المباريات غير متاح');
+      setMatchesLoading(false);
+    }
+
+    return () => { active = false; };
+  }, [matchesApiUrl]);
 
   useEffect(() => {
     let active = true;
@@ -257,12 +361,12 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
   };
 
   useEffect(() => {
-    if (!historyLoaded || !predictionHistory.length || !Array.isArray(matches)) return;
+    if (!historyLoaded || !predictionHistory.length || !Array.isArray(predictionMatches)) return;
 
     const finalStatuses = new Set(['FT', 'AET', 'PEN']);
     const finishedById = new Map();
 
-    matches.forEach(match => {
+    predictionMatches.forEach(match => {
       const fixtureId = Number(match?.apiSportsFixtureId);
       const fixture = match?.apiSportsFixture;
       const status = fixture?.fixture?.status?.short;
@@ -326,7 +430,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
       }
       return previous;
     });
-  }, [matches, historyLoaded, predictionHistory]);
+  }, [predictionMatches, historyLoaded, predictionHistory]);
 
   const getPredictionHistoryStats = source => {
     const records = predictionHistory.filter(item => item.source === source);
@@ -358,10 +462,12 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
   const apiSportsHistoryStats = getPredictionHistoryStats('API-Sports');
   const sportApiHistoryStats = getPredictionHistoryStats('SportAPI');
 
-  const upcomingMatches = Array.isArray(matches)
-    ? matches.filter(match =>
-        match && match.home && match.away && !match.score
-      ).slice(0, 30)
+  const upcomingMatches = Array.isArray(predictionMatches)
+    ? predictionMatches.filter(match => {
+        const status = match?.apiSportsFixture?.fixture?.status?.short;
+        return match && match.home && match.away && !match.score &&
+          (status === 'NS' || status === 'TBD');
+      }).slice(0, 30)
     : [];
 
   const normalizeTeamName = value => String(value || '')
@@ -542,7 +648,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
     return () => {
       active = false;
     };
-  }, [matches, apiUrl]);
+  }, [predictionMatches, apiUrl]);
 
   const analyzeMatch = async (match, matchKey) => {
     setPredictionStates(previous => ({
@@ -858,6 +964,17 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
         المباريات المتاحة للتحليل
       <Text style={{ color: "#FFD166", fontSize: 12, textAlign: "right", marginBottom: 10 }}>اختبار الشعارات: {Object.keys(sportLogoIds).length} فريق تم التعرف عليه من أصل {new Set(upcomingMatches.flatMap(match => [normalizeTeamName(match.home), normalizeTeamName(match.away)])).size}</Text>
       </Text>
+
+      {matchesLoading ? (
+        <Text style={{ color: MUTED, textAlign: 'center', marginBottom: 14 }}>
+          جارٍ جلب مباريات اليوم واليومين القادمين...
+        </Text>
+      ) : null}
+      {!matchesLoading && matchesError ? (
+        <Text style={{ color: '#FFD166', textAlign: 'center', marginBottom: 14 }}>
+          {matchesError}
+        </Text>
+      ) : null}
 
       {upcomingMatches.length > 0 ? (
         upcomingMatches.map((match, index) => {
