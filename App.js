@@ -243,6 +243,9 @@ const officialSportsChannels = [
 const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
   const [predictionStates, setPredictionStates] = useState({});
   const [predictionMatches, setPredictionMatches] = useState([]);
+  const [sportApiPredictionMatches, setSportApiPredictionMatches] = useState([]);
+  const [sportApiMatchesLoading, setSportApiMatchesLoading] = useState(true);
+  const [sportApiMatchesError, setSportApiMatchesError] = useState('');
   const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesError, setMatchesError] = useState('');
   const [predictionHistory, setPredictionHistory] = useState([]);
@@ -350,6 +353,107 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
 
     return () => { active = false; };
   }, [matchesApiUrl]);
+
+  // جلب مباريات SportAPI بشكل مستقل عن API-Sports
+  useEffect(() => {
+    let active = true;
+
+    const loadSportApiFixtures = async () => {
+      setSportApiMatchesLoading(true);
+      setSportApiMatchesError('');
+
+      const seenIds = new Set();
+      const collected = [];
+      const errors = [];
+      const womenPattern = /women|woman|ladies|السيدات|نسائي/i;
+
+      for (let offset = 0; offset < 3; offset += 1) {
+        const date = new Date();
+        date.setHours(12, 0, 0, 0);
+        date.setDate(date.getDate() + offset);
+        const targetDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+        try {
+          const response = await fetch(`${apiUrl}fixtures?date=${targetDate}`);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          const fixtures = data?.data?.response;
+
+          if (!data?.success || !Array.isArray(fixtures)) {
+            throw new Error(data?.error || data?.message || 'بيانات SportAPI غير صالحة');
+          }
+
+          fixtures.forEach(item => {
+            const fixture = item?.fixture;
+            const fixtureId = Number(fixture?.id);
+            const home = item?.teams?.home;
+            const away = item?.teams?.away;
+            const league = item?.league;
+
+            if (
+              !Number.isSafeInteger(fixtureId) ||
+              fixtureId <= 0 ||
+              seenIds.has(fixtureId) ||
+              !home?.id ||
+              !away?.id ||
+              !home?.name ||
+              !away?.name ||
+              womenPattern.test(`${home.name} ${away.name} ${league?.name || ''}`)
+            ) return;
+
+            seenIds.add(fixtureId);
+            const kickoffDate = new Date(fixture.date);
+            const time = Number.isNaN(kickoffDate.getTime())
+              ? '--:--'
+              : `${String(kickoffDate.getHours()).padStart(2, '0')}:${String(kickoffDate.getMinutes()).padStart(2, '0')}`;
+
+            const homeScore = item.goals?.home;
+            const awayScore = item.goals?.away;
+
+            collected.push({
+              home: home.name,
+              away: away.name,
+              homeTeamId: home.id,
+              awayTeamId: away.id,
+              homeLogo: home.logo || `${apiUrl}teams/${home.id}/logo`,
+              awayLogo: away.logo || `${apiUrl}teams/${away.id}/logo`,
+              league: league?.name || 'بطولة أخرى',
+              leagueLogo: league?.logo || '',
+              time,
+              score: homeScore == null || awayScore == null
+                ? null
+                : [String(homeScore), String(awayScore)],
+              status: translateFixtureStatus(fixture.status?.short) || fixture.status?.long || 'موعد المباراة',
+              url: `sportapi:${fixtureId}`,
+              matchDate: targetDate,
+              isSportApiFixture: true,
+              sportApiFixtureId: fixtureId,
+              sportApiFixture: item,
+              streamUrl: null
+            });
+          });
+        } catch (error) {
+          errors.push(`${targetDate}: ${error.message}`);
+        }
+      }
+
+      if (!active) return;
+      setSportApiPredictionMatches(collected);
+      setSportApiMatchesError(
+        collected.length ? '' : (errors[0] || 'لا توجد مباريات SportAPI متاحة حالياً')
+      );
+      setSportApiMatchesLoading(false);
+    };
+
+    if (apiUrl) {
+      loadSportApiFixtures();
+    } else {
+      setSportApiMatchesError('مصدر SportAPI غير متاح');
+      setSportApiMatchesLoading(false);
+    }
+
+    return () => { active = false; };
+  }, [apiUrl]);
 
   useEffect(() => {
     let active = true;
@@ -495,6 +599,19 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
           (status === 'NS' || status === 'TBD');
       }).slice(0, 30)
     : [];
+
+  const sportApiUpcomingMatches = Array.isArray(sportApiPredictionMatches)
+    ? sportApiPredictionMatches.filter(match => {
+        const status = match?.sportApiFixture?.fixture?.status?.short;
+        return match && match.home && match.away && !match.score &&
+          (status === "NS" || status === "TBD");
+      }).slice(0, 30)
+    : [];
+
+  const allUpcomingMatches = [
+    ...upcomingMatches.map(match => ({ ...match, predictionSource: "API-Sports" })),
+    ...sportApiUpcomingMatches.map(match => ({ ...match, predictionSource: "SportAPI" })),
+  ];
 
   const normalizeTeamName = value => String(value || '')
     .normalize('NFD')
@@ -770,139 +887,139 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
     let sportApiError = '';
     let sportApiMessage = '';
 
-    // المصدر الأساسي: API-Sports
-    try {
-      const fixtureId = Number(match.apiSportsFixtureId);
+    if (match.isSportApiFixture) {
+      // SportAPI: استخدام معرّفات الفرق الأصلية من قائمة SportAPI
+      try {
+        const homeSportId = Number(match.homeTeamId);
+        const awaySportId = Number(match.awayTeamId);
 
-      if (!Number.isSafeInteger(fixtureId) || fixtureId <= 0) {
-        throw new Error('معرّف مباراة API-Sports غير متاح');
-      }
-
-      const response = await fetch(
-        `${matchesApiUrl}predictions?fixture=${encodeURIComponent(fixtureId)}`
-      );
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'تعذر إجراء تحليل API-Sports');
-      }
-
-      const item = data.data?.response?.[0];
-      const p = item?.predictions;
-
-      if (!p) {
-        throw new Error('لا توجد توقعات API-Sports متاحة حالياً');
-      }
-
-      const percent = p.percent || {};
-      const parsePercent = value => {
-        const number = Number.parseFloat(String(value ?? '').replace('%', ''));
-        return Number.isFinite(number) ? number : null;
-      };
-
-      const homeGoals = p.goals?.home;
-      const awayGoals = p.goals?.away;
-      const expectedGoals = {
-        home: homeGoals != null && String(homeGoals).trim() !== '' ? String(homeGoals) : null,
-        away: awayGoals != null && String(awayGoals).trim() !== '' ? String(awayGoals) : null
-      };
-
-      const h2hItems = Array.isArray(item.h2h) ? item.h2h : [];
-
-      result = {
-        success: true,
-        predicted_score: 'غير متاح',
-        expected_goals: expectedGoals,
-        probabilities: {
-          home_win: parsePercent(percent.home),
-          draw: parsePercent(percent.draw),
-          away_win: parsePercent(percent.away)
-        },
-        sample_size: {
-          home_team: 'غير متاح',
-          away_team: 'غير متاح'
-        },
-        note: p.advice || 'توقع إحصائي تقديري وليس ضماناً للنتيجة',
-        head_to_head: {
-          success: true,
-          team1_id: item.teams?.home?.id,
-          team2_id: item.teams?.away?.id,
-          matches: h2hItems.map(entry => ({
-            id: entry.fixture?.id,
-            date: entry.fixture?.date || '',
-            league_name: entry.league?.name || '',
-            home_id: entry.teams?.home?.id,
-            away_id: entry.teams?.away?.id,
-            home_team: entry.teams?.home?.name || '',
-            away_team: entry.teams?.away?.name || '',
-            home_score: entry.goals?.home,
-            away_score: entry.goals?.away
-          }))
+        if (
+          !Number.isSafeInteger(homeSportId) || homeSportId <= 0 ||
+          !Number.isSafeInteger(awaySportId) || awaySportId <= 0
+        ) {
+          throw new Error('معرّفات فريقي SportAPI غير متاحة');
         }
-      };
-    } catch (err) {
-      error = err.message || 'حدث خطأ أثناء تحليل API-Sports';
+
+        const response = await fetch(
+          `${apiUrl}predictions?home=${encodeURIComponent(homeSportId)}&away=${encodeURIComponent(awaySportId)}`
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || data.error || 'تعذر الاتصال بمصدر SportAPI');
+        }
+
+        if (data.success && data.predicted_score) {
+          sportApiResult = data;
+        } else {
+          sportApiMessage = data.message || 'بيانات غير كافية لإصدار توقع موثوق';
+        }
+      } catch (err) {
+        sportApiError = err.message || 'تعذر إجراء تحليل SportAPI';
+      }
+    } else {
+      // API-Sports: استخدام معرّف المباراة الخاص به فقط
+      try {
+        const fixtureId = Number(match.apiSportsFixtureId);
+
+        if (!Number.isSafeInteger(fixtureId) || fixtureId <= 0) {
+          throw new Error('معرّف مباراة API-Sports غير متاح');
+        }
+
+        const response = await fetch(
+          `${matchesApiUrl}predictions?fixture=${encodeURIComponent(fixtureId)}`
+        );
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || data.message || 'تعذر إجراء تحليل API-Sports');
+        }
+
+        const item = data.data?.response?.[0];
+        const prediction = item?.predictions;
+
+        if (!prediction) {
+          throw new Error('لا توجد توقعات API-Sports متاحة حالياً');
+        }
+
+        const percent = prediction.percent || {};
+        const parsePercent = value => {
+          const number = Number.parseFloat(String(value ?? '').replace('%', ''));
+          return Number.isFinite(number) ? number : null;
+        };
+
+        const homeGoals = prediction.goals?.home;
+        const awayGoals = prediction.goals?.away;
+        const expectedGoals = {
+          home: homeGoals != null && String(homeGoals).trim() !== '' ? String(homeGoals) : null,
+          away: awayGoals != null && String(awayGoals).trim() !== '' ? String(awayGoals) : null
+        };
+
+        const h2hItems = Array.isArray(item.h2h) ? item.h2h : [];
+
+        result = {
+          success: true,
+          predicted_score: 'غير متاح',
+          expected_goals: expectedGoals,
+          probabilities: {
+            home_win: parsePercent(percent.home),
+            draw: parsePercent(percent.draw),
+            away_win: parsePercent(percent.away)
+          },
+          sample_size: {
+            home_team: 'غير متاح',
+            away_team: 'غير متاح'
+          },
+          note: prediction.advice || 'توقع إحصائي تقديري وليس ضماناً للنتيجة',
+          head_to_head: {
+            success: true,
+            team1_id: item.teams?.home?.id,
+            team2_id: item.teams?.away?.id,
+            matches: h2hItems.map(entry => ({
+              id: entry.fixture?.id,
+              date: entry.fixture?.date || '',
+              league_name: entry.league?.name || '',
+              home_id: entry.teams?.home?.id,
+              away_id: entry.teams?.away?.id,
+              home_team: entry.teams?.home?.name || '',
+              away_team: entry.teams?.away?.name || '',
+              home_score: entry.goals?.home,
+              away_score: entry.goals?.away
+            }))
+          }
+        };
+      } catch (err) {
+        error = err.message || 'حدث خطأ أثناء تحليل API-Sports';
+      }
     }
 
-    // المصدر الثانوي المستقل: SportAPI
-    try {
-      const [homeSportId, awaySportId] = await Promise.all([
-        resolveSportApiTeamId(match.home),
-        resolveSportApiTeamId(match.away)
-      ]);
+    // حفظ التوقع في سجل المصدر الذي حلل المباراة فقط
+    const sourceIsSportApi = Boolean(match.isSportApiFixture);
+    const historyFixtureId = Number(
+      sourceIsSportApi ? match.sportApiFixtureId : match.apiSportsFixtureId
+    );
 
-      if (!homeSportId || !awaySportId) {
-        throw new Error('تعذر تحديد معرّفي الفريقين في SportAPI بدقة');
-      }
-
-      const response = await fetch(
-        `${apiUrl}predictions?home=${encodeURIComponent(homeSportId)}&away=${encodeURIComponent(awaySportId)}`
-      );
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || data.error || 'تعذر الاتصال بمصدر SportAPI');
-      }
-
-      if (data.success && data.predicted_score) {
-        sportApiResult = data;
-      } else {
-        sportApiMessage = data.message || 'بيانات غير كافية لإصدار توقع موثوق';
-      }
-    } catch (err) {
-      sportApiError = err.message || 'تعذر إجراء تحليل SportAPI';
-    }
-
-    const historyFixtureId = Number(match.apiSportsFixtureId);
     if (Number.isSafeInteger(historyFixtureId) && historyFixtureId > 0) {
-      const snapshots = [];
-      const common = {
-        fixtureId: historyFixtureId,
-        home: match.home,
-        away: match.away,
-        league: match.league || '',
-        matchDate: match.apiSportsFixture?.fixture?.date || match.matchDate || '',
-        createdAt: new Date().toISOString(),
-        evaluated: false,
-        actualScore: null
-      };
-      if (result?.success) {
-        snapshots.push({
-          ...common,
-          id: `${historyFixtureId}:api-sports`,
-          source: 'API-Sports',
-          predictedScore: result.predicted_score || ''
-        });
+      const sourceResult = sourceIsSportApi ? sportApiResult : result;
+      const sourceName = sourceIsSportApi ? 'SportAPI' : 'API-Sports';
+
+      if (sourceResult?.success && sourceResult.predicted_score) {
+        savePredictionSnapshots([{
+          id: `${historyFixtureId}:${sourceIsSportApi ? 'sportapi' : 'api-sports'}`,
+          fixtureId: historyFixtureId,
+          source: sourceName,
+          home: match.home,
+          away: match.away,
+          league: match.league || '',
+          matchDate: sourceIsSportApi
+            ? match.sportApiFixture?.fixture?.date || match.matchDate || ''
+            : match.apiSportsFixture?.fixture?.date || match.matchDate || '',
+          createdAt: new Date().toISOString(),
+          evaluated: false,
+          actualScore: null,
+          predictedScore: sourceResult.predicted_score
+        }]);
       }
-      if (sportApiResult?.success && sportApiResult.predicted_score) {
-        snapshots.push({
-          ...common,
-          id: `${historyFixtureId}:sportapi`,
-          source: 'SportAPI',
-          predictedScore: sportApiResult.predicted_score
-        });
-      }
-      savePredictionSnapshots(snapshots);
     }
 
     setPredictionStates(previous => ({
@@ -1064,7 +1181,6 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
         marginBottom: 12,
       }}>
         المباريات المتاحة للتحليل
-      <Text style={{ color: "#FFD166", fontSize: 12, textAlign: "right", marginBottom: 10 }}>اختبار الشعارات: {Object.keys(sportLogoIds).length} فريق تم التعرف عليه من أصل {new Set(upcomingMatches.flatMap(match => [normalizeTeamName(match.home), normalizeTeamName(match.away)])).size}</Text>
       </Text>
 
       {matchesLoading ? (
@@ -1078,15 +1194,35 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
         </Text>
       ) : null}
 
-      {upcomingMatches.length > 0 ? (
-        upcomingMatches.map((match, index) => {
-          const matchKey = String(
-            match.apiSportsFixtureId || match.url || index
-          );
+      {sportApiMatchesLoading ? (
+        <Text style={{ color: "#FFD166", textAlign: "center", marginBottom: 14 }}>
+          جارٍ جلب مباريات SportAPI...
+        </Text>
+      ) : null}
+      {!sportApiMatchesLoading && sportApiMatchesError ? (
+        <Text style={{ color: "#FFD166", textAlign: "center", marginBottom: 14 }}>
+          SportAPI: {sportApiMatchesError}
+        </Text>
+      ) : null}
+
+      {allUpcomingMatches.length > 0 ? (
+        allUpcomingMatches.map((match, index) => {
+          const matchKey = match.predictionSource === "SportAPI"
+            ? `sportapi:${match.sportApiFixtureId}`
+            : `api-sports:${match.apiSportsFixtureId || index}`;
+          const isSportApiMatch = match.predictionSource === "SportAPI";
           const prediction = predictionStates[matchKey] || {};
 
+
+
           return (
-            <View
+            <>
+              {(index === 0 || allUpcomingMatches[index - 1]?.predictionSource !== match.predictionSource) ? (
+                <Text style={{ color: GREEN, fontSize: 15, fontWeight: "900", textAlign: "right", marginTop: 12, marginBottom: 10 }}>
+                  {match.predictionSource === "API-Sports" ? "⚽ مباريات API-Sports" : "⚽ مباريات SportAPI"}
+                </Text>
+              ) : null}
+              <View
               key={matchKey}
               style={{
                 backgroundColor: '#111A15',
@@ -1127,11 +1263,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                   </Text>
                   <TeamLogo
                     uri={match.homeLogo}
-                    fallbackUri={
-                      sportLogoIds[normalizeTeamName(match.home)]
-                        ? apiUrl + "teams/" + sportLogoIds[normalizeTeamName(match.home)] + "/logo"
-                        : null
-                    }
+                    fallbackUri={null}
                     size={32}
                     style={{ marginLeft: 7 }}
                   />
@@ -1153,11 +1285,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 }}>
                   <TeamLogo
                     uri={match.awayLogo}
-                    fallbackUri={
-                      sportLogoIds[normalizeTeamName(match.away)]
-                        ? apiUrl + "teams/" + sportLogoIds[normalizeTeamName(match.away)] + "/logo"
-                        : null
-                    }
+                    fallbackUri={null}
                     size={32}
                     style={{ marginRight: 7 }}
                   />
@@ -1173,7 +1301,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 </View>
               </View>
 
-              {prediction.result?.success ? (() => {
+              {!isSportApiMatch && prediction.result?.success ? (() => {
                 const expectedGoals = prediction.result.expected_goals || {};
                 const probabilities = prediction.result.probabilities || {};
                 return (
@@ -1258,7 +1386,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 </Text>
               </TouchableOpacity>
 
-              {prediction.error ? (
+              {!isSportApiMatch && prediction.error ? (
                 <Text style={{
                   color: '#FFD166',
                   fontSize: 12,
@@ -1270,7 +1398,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 </Text>
               ) : null}
 
-              {prediction.sportApiResult?.success ? (() => {
+              {isSportApiMatch && prediction.sportApiResult?.success ? (() => {
                 const sport = prediction.sportApiResult;
                 const probabilities = sport.probabilities || {};
                 const goals = sport.expected_goals || {};
@@ -1362,7 +1490,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 );
               })() : null}
 
-              {prediction.sportApiMessage ? (
+              {isSportApiMatch && prediction.sportApiMessage ? (
                 <Text style={{
                   color: '#FFD166',
                   fontSize: 11,
@@ -1373,7 +1501,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 </Text>
               ) : null}
 
-              {prediction.sportApiError ? (
+              {isSportApiMatch && prediction.sportApiError ? (
                 <Text style={{
                   color: MUTED,
                   fontSize: 11,
@@ -1384,7 +1512,7 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 </Text>
               ) : null}
 
-              {prediction.result?.success ? (
+              {!isSportApiMatch && prediction.result?.success ? (
                 <View style={{
                   backgroundColor: '#17251B',
                   borderRadius: 12,
@@ -1557,124 +1685,9 @@ const PredictionsPage = ({ matches = [], apiUrl, matchesApiUrl }) => {
                 </View>
               ) : null}
 
-              {prediction.result?.success && prediction.sportApiResult?.success ? (() => {
-                const api = prediction.result.probabilities || {};
-                const sport = prediction.sportApiResult.probabilities || {};
-                const comparisons = [
-                  { key: "home_win", label: "فوز المضيف" },
-                  { key: "draw", label: "التعادل" },
-                  { key: "away_win", label: "فوز الضيف" },
-                ].map(item => ({
-                  ...item,
-                  api: api[item.key],
-                  sport: sport[item.key],
-                }));
-                const available = comparisons.filter(item =>
-                  item.api != null && item.sport != null &&
-                  Number.isFinite(Number(item.api)) &&
-                  Number.isFinite(Number(item.sport))
-                );
-                const leader = source => {
-                  const valid = comparisons.filter(item =>
-                    item[source] != null && Number.isFinite(Number(item[source]))
-                  );
-                  return valid.length ? valid.reduce((best, item) =>
-                    Number(item[source]) > Number(best[source]) ? item : best
-                  ) : null;
-                };
-                const apiLeader = leader("api");
-                const sportLeader = leader("sport");
-                if (!available.length) return null;
-                return (
-                  <View style={{
-                    backgroundColor: "#101D17",
-                    borderRadius: 12,
-                    padding: 13,
-                    marginTop: 12,
-                    borderWidth: 1,
-                    borderColor: "#52745B",
-                  }}>
-                    <Text style={{
-                      color: GREEN,
-                      fontSize: 15,
-                      fontWeight: "900",
-                      textAlign: "center",
-                      marginBottom: 13,
-                    }}>
-                      ⚖️ مقارنة المصدرين
-                    </Text>
-                    <View style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      marginBottom: 9,
-                    }}>
-                      <Text style={{ flex: 1, color: MUTED, fontSize: 10, textAlign: "center" }}>الاحتمال</Text>
-                      <Text style={{ flex: 1, color: "#65D98B", fontSize: 10, fontWeight: "900", textAlign: "center" }}>API-Sports</Text>
-                      <Text style={{ flex: 1, color: "#FFD166", fontSize: 10, fontWeight: "900", textAlign: "center" }}>SportAPI</Text>
-                    </View>
-                    {available.map(item => (
-                      <View key={item.key} style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        paddingVertical: 9,
-                        borderTopWidth: 1,
-                        borderTopColor: "#263A2D",
-                      }}>
-                        <Text style={{ flex: 1, color: "#FFFFFF", fontSize: 11, textAlign: "center" }}>{item.label}</Text>
-                        <Text style={{
-                          flex: 1,
-                          color: Number(item.api) >= Number(item.sport) ? GREEN : MUTED,
-                          fontSize: 13,
-                          fontWeight: "900",
-                          textAlign: "center",
-                        }}>{item.api}%</Text>
-                        <Text style={{
-                          flex: 1,
-                          color: Number(item.sport) >= Number(item.api) ? "#FFD166" : MUTED,
-                          fontSize: 13,
-                          fontWeight: "900",
-                          textAlign: "center",
-                        }}>{item.sport}%</Text>
-                      </View>
-                    ))}
-                    <View style={{
-                      backgroundColor: "#17251B",
-                      borderRadius: 9,
-                      padding: 10,
-                      marginTop: 11,
-                    }}>
-                      <Text style={{ color: "#65D98B", fontSize: 11, textAlign: "center", marginBottom: 6 }}>
-                        ترجيح API-Sports: {apiLeader?.label || "غير متاح"}
-                      </Text>
-                      <Text style={{ color: "#FFD166", fontSize: 11, textAlign: "center" }}>
-                        ترجيح SportAPI: {sportLeader?.label || "غير متاح"}
-                      </Text>
-                      <Text style={{
-                        color: "#FFFFFF",
-                        fontSize: 11,
-                        textAlign: "center",
-                        marginTop: 10,
-                        fontWeight: "900",
-                      }}>
-                        {apiLeader && sportLeader
-                          ? apiLeader.key === sportLeader.key
-                            ? "المصدران متفقان على النتيجة الأكثر احتمالاً"
-                            : "المصدران يختلفان في النتيجة الأكثر احتمالاً"
-                          : "بيانات المقارنة غير مكتملة"}
-                      </Text>
-                    </View>
-                    <Text style={{
-                      color: MUTED,
-                      fontSize: 10,
-                      textAlign: "center",
-                      marginTop: 9,
-                    }}>
-                      مقارنة إحصائية بين المصدرين وليست ضماناً لنتيجة المباراة.
-                    </Text>
-                  </View>
-                );
-              })() : null}
+
             </View>
+            </>
           );
         })
       ) : (
