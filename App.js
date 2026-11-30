@@ -2995,6 +2995,85 @@ const ShararaAIPage = ({ shararaAIMessages, shararaAIMessage, setShararaAIMessag
 );
 
 
+const ShararaNewsPage = ({ articles, loading, error, onRefresh }) => (
+  <View style={{ flex: 1, paddingBottom: 20 }}>
+    <View style={{
+      backgroundColor: '#10251A',
+      borderRadius: 18,
+      padding: 18,
+      marginBottom: 15,
+      borderWidth: 1,
+      borderColor: '#267A46',
+    }}>
+      <Text style={{ color: GREEN, fontSize: 23, fontWeight: '900', textAlign: 'center' }}>
+        📰 أخبار شرارة
+      </Text>
+      <Text style={{ color: '#FFFFFF', fontSize: 12, textAlign: 'center', marginTop: 8 }}>
+        تحليلات كروية ينشئها شرارة AI تلقائياً
+      </Text>
+      <Text style={{ color: MUTED, fontSize: 10, textAlign: 'center', marginTop: 5 }}>
+        المحتوى تحليل ذكي وليس خبراً صحفياً مستقلاً
+      </Text>
+    </View>
+
+    <TouchableOpacity
+      onPress={onRefresh}
+      disabled={loading}
+      style={{ backgroundColor: '#203D2A', borderRadius: 12, padding: 12, alignItems: 'center', marginBottom: 14 }}
+    >
+      <Text style={{ color: GREEN, fontWeight: '900' }}>
+        {loading ? 'جارٍ تحديث الأخبار...' : '↻ تحديث الأخبار'}
+      </Text>
+    </TouchableOpacity>
+
+    {error ? (
+      <Text style={{ color: '#FFB36B', textAlign: 'center', marginBottom: 12 }}>{error}</Text>
+    ) : null}
+
+    {loading && articles.length === 0 ? (
+      <Text style={{ color: MUTED, textAlign: 'center', padding: 25 }}>جارٍ تحميل أخبار شرارة...</Text>
+    ) : articles.length === 0 ? (
+      <View style={{ backgroundColor: '#111A15', borderRadius: 15, padding: 22, alignItems: 'center' }}>
+        <Text style={{ fontSize: 34 }}>⚽</Text>
+        <Text style={{ color: '#FFFFFF', fontWeight: '900', marginTop: 10 }}>لا توجد تحليلات منشورة بعد</Text>
+        <Text style={{ color: MUTED, textAlign: 'center', fontSize: 11, marginTop: 7 }}>
+          ستظهر هنا تحليلات المباريات المنتهية عند توفر بياناتها.
+        </Text>
+      </View>
+    ) : (
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {articles.map((article, index) => (
+          <View key={article.id || index} style={{
+            backgroundColor: '#111A15',
+            borderRadius: 16,
+            padding: 15,
+            marginBottom: 12,
+            borderWidth: 1,
+            borderColor: '#294735',
+          }}>
+            <Text style={{ color: GREEN, fontSize: 10, fontWeight: '900', marginBottom: 8 }}>
+              ⚡ تحليل من شرارة AI
+            </Text>
+            <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '900', textAlign: 'right', lineHeight: 25 }}>
+              {article.title}
+            </Text>
+            <Text style={{ color: '#C7D5CB', fontSize: 12, textAlign: 'right', lineHeight: 21, marginTop: 9 }}>
+              {article.summary}
+            </Text>
+            <View style={{ height: 1, backgroundColor: '#294735', marginVertical: 12 }} />
+            <Text style={{ color: '#E2EAE4', fontSize: 13, textAlign: 'right', lineHeight: 24 }}>
+              {article.body}
+            </Text>
+            <Text style={{ color: MUTED, fontSize: 10, textAlign: 'right', marginTop: 12 }}>
+              {article.created_at ? new Date(article.created_at).toLocaleString('ar-DZ') : ''}
+            </Text>
+          </View>
+        ))}
+      </ScrollView>
+    )}
+  </View>
+);
+
 const SectionTitle = ({ title, action }) => (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
@@ -3289,6 +3368,11 @@ export default function App() {
 
   const [category, setCategory] = useState('الكل');
   const [matches, setMatches] = useState([]);
+  const [newsArticles, setNewsArticles] = useState([]);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [newsError, setNewsError] = useState('');
+  const newsPublishInProgressRef = useRef(false);
+  const newsPublishSignatureRef = useRef('');
   const [favoriteTeams, setFavoriteTeams] = useState([]);
   const [varMedia, setVarMedia] = useState([]);
   const [varCase, setVarCase] = useState('تسلل');
@@ -3464,6 +3548,7 @@ export default function App() {
     'الرئيسية',
     'المباريات',
     'شرارة AI',
+    'أخبار شرارة',
     'VAR الذكي',
     'توقعات شرارة',
     'المفضلة',
@@ -3478,6 +3563,31 @@ export default function App() {
   const STATS_API_URL = 'https://charara-standings-api.hasnnoui73.workers.dev/';
   const AFCON_API_URL = 'https://charara-sport-standings-api.hasnnoui73.workers.dev/';
   const MATCHES_API_URL = 'https://charara-matches-api.hasnnoui73.workers.dev/';
+  const SHARARA_AI_URL = 'https://sharara-ai-brain.hasnnoui73.workers.dev';
+
+  const loadShararaNews = async (showLoading = false) => {
+    if (showLoading) setNewsLoading(true);
+    try {
+      const response = await fetch(`${SHARARA_AI_URL}/news`);
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'تعذر تحميل أخبار شرارة');
+      }
+      setNewsArticles(Array.isArray(data.articles) ? data.articles : []);
+      setNewsError('');
+    } catch (error) {
+      setNewsError('تعذر تحميل أخبار شرارة. تحقق من الاتصال بالإنترنت.');
+      console.log('Sharara news error:', error.message);
+    } finally {
+      if (showLoading) setNewsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'أخبار شرارة') {
+      loadShararaNews(true);
+    }
+  }, [tab]);
 
   const findMatchingFixture = async (home, away, date, localTime) => {
     try {
@@ -3863,6 +3973,61 @@ useEffect(() => {
 
     return () => clearInterval(timer);
   }, [tab, matchDay]);
+
+  useEffect(() => {
+    const finishedMatches = matches.filter(match => {
+      const statusCode = String(
+        match.apiSportsFixture?.fixture?.status?.short || ''
+      ).toUpperCase();
+      return ['FT', 'AET', 'PEN'].includes(statusCode) &&
+        Array.isArray(match.score) &&
+        match.score.length === 2 &&
+        match.score.every(value => /^\d{1,2}$/.test(String(value)));
+    });
+
+    if (!finishedMatches.length || newsPublishInProgressRef.current) return;
+
+    const signature = finishedMatches.map(match => [
+      match.apiSportsFixtureId || match.url,
+      match.apiSportsFixture?.fixture?.status?.short || '',
+      (match.score || []).join('-')
+    ].join('|')).join(';');
+
+    if (!signature || newsPublishSignatureRef.current === signature) return;
+
+    newsPublishInProgressRef.current = true;
+    newsPublishSignatureRef.current = signature;
+
+    fetch(`${SHARARA_AI_URL}/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        footballContext: {
+          matches: finishedMatches.map(match => ({
+            home: match.home,
+            away: match.away,
+            league: match.league,
+            date: match.matchDate || '',
+            score: match.score,
+            statusCode: match.apiSportsFixture?.fixture?.status?.short || ''
+          }))
+        }
+      })
+    })
+      .then(response => response.json())
+      .then(data => {
+        if (data.success && data.published > 0) {
+          loadShararaNews(false);
+        }
+      })
+      .catch(error => {
+        newsPublishSignatureRef.current = '';
+        console.log('Sharara auto-publish error:', error.message);
+      })
+      .finally(() => {
+        newsPublishInProgressRef.current = false;
+      });
+  }, [matches]);
 
   const fetchMatchStats = async (match) => {
     if (!match?.url) return;
@@ -6332,6 +6497,13 @@ const maxCol = Math.max(...pitchPlayers.map(p => p.col));
           <FavoritesPage />
         ) : tab === 'شرارة AI' ? (
           <ShararaAIPage shararaAIMessages={shararaAIMessages} shararaAIMessage={shararaAIMessage} setShararaAIMessage={setShararaAIMessage} shararaAILoading={shararaAILoading} onSend={sendShararaAIMessage} />
+        ) : tab === 'أخبار شرارة' ? (
+          <ShararaNewsPage
+            articles={newsArticles}
+            loading={newsLoading}
+            error={newsError}
+            onRefresh={() => loadShararaNews(true)}
+          />
         ) : tab === 'VAR الذكي' ? (
           <VARPage matches={matches} varMedia={varMedia} setVarMedia={setVarMedia} varCase={varCase} setVarCase={setVarCase} varSelectedMatch={varSelectedMatch} setVarSelectedMatch={setVarSelectedMatch} varAnalyzing={varAnalyzing} setVarAnalyzing={setVarAnalyzing} />
         ) : tab === 'توقعات شرارة' ? (
@@ -6869,12 +7041,13 @@ const maxCol = Math.max(...pitchPlayers.map(p => p.col));
 
       <View style={styles.bottomNav}>
         {tabs.map((item, index) => {
-          const icons = ["⌂", "⚽", "⚡", "🎥", "📊", "★", "📺", "🏆", "♙"];
+          const icons = ["⌂", "⚽", "⚡", "📰", "🎥", "📊", "★", "📺", "🏆", "♙"];
           const active = tab === item;
           const labels = [
             "الرئيسية",
             "المباريات",
             "شرارة AI",
+            "الأخبار",
             "VAR",
             "التوقعات",
             "المفضلة",

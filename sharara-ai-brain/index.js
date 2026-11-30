@@ -3,18 +3,173 @@ export default {
     const headers = {
       "Content-Type": "application/json; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type"
     };
 
     if (request.method === "OPTIONS")
       return new Response(null, { headers });
 
+    const url = new URL(request.url);
+
+    if (request.method === "GET" && url.pathname === "/news") {
+      try {
+        const result = await env.NEWS_DB.prepare(
+          "SELECT id, title, summary, body, category, match_key, created_at FROM news_articles ORDER BY created_at DESC LIMIT 30"
+        ).all();
+
+        return Response.json({
+          success: true,
+          articles: result.results || []
+        }, { headers });
+      } catch (error) {
+        return Response.json({
+          success: false,
+          error: "تعذر تحميل أخبار شرارة."
+        }, { status: 500, headers });
+      }
+    }
+
     if (request.method !== "POST")
       return Response.json({ error: "Method not allowed" }, { status: 405, headers });
 
     try {
       const body = await request.json();
+
+      if (url.pathname === "/publish") {
+        const matches = Array.isArray(body.footballContext?.matches)
+          ? body.footballContext.matches.slice(0, 40)
+          : [];
+
+        const todayStart = new Date();
+        todayStart.setUTCHours(0, 0, 0, 0);
+        const dailyCount = await env.NEWS_DB.prepare(
+          "SELECT COUNT(*) AS total FROM news_articles WHERE created_at >= ?"
+        ).bind(todayStart.toISOString()).first();
+
+        const remaining = Math.max(0, 10 - Number(dailyCount?.total || 0));
+        if (remaining === 0) {
+          return Response.json({
+            success: true,
+            published: 0,
+            limitReached: true,
+            message: "تم بلوغ الحد اليومي لنشر 10 تحليلات."
+          }, { headers });
+        }
+
+        const finishedStatuses = new Set(["FT", "AET", "PEN"]);
+        const candidates = matches.filter(match => {
+          const score = match?.score;
+          return finishedStatuses.has(String(match?.statusCode || "").toUpperCase()) &&
+            Array.isArray(score) &&
+            score.length === 2 &&
+            score.every(value => /^\d{1,2}$/.test(String(value)));
+        });
+
+        if (!candidates.length) {
+          return Response.json({
+            success: true,
+            published: 0,
+            message: "لا توجد مباريات منتهية مؤهلة للنشر حالياً."
+          }, { headers });
+        }
+
+        const published = [];
+
+        for (const match of candidates) {
+          if (published.length >= remaining) break;
+
+          const home = String(match.home || "").slice(0, 80);
+          const away = String(match.away || "").slice(0, 80);
+          const league = String(match.league || "").slice(0, 100);
+          const date = String(match.date || "").slice(0, 20);
+          const score = match.score.map(value => String(value));
+          if (!home || !away) continue;
+
+          const matchKey = [home, away, date].join("|");
+          const source = JSON.stringify({ matchKey, league, score });
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(source)
+          );
+          const sourceHash = Array.from(new Uint8Array(digest))
+            .map(byte => byte.toString(16).padStart(2, "0"))
+            .join("");
+
+          const existing = await env.NEWS_DB.prepare(
+            "SELECT id FROM news_articles WHERE source_hash = ? OR match_key = ? LIMIT 1"
+          ).bind(sourceHash, matchKey).first();
+
+          if (existing) continue;
+
+          const aiResult = await env.AI.run(
+            "@cf/meta/llama-3.1-8b-instruct-fast",
+            {
+              messages: [
+                {
+                  role: "system",
+                  content: `أنت محرر التحليلات الكروية في شرارة سبورت DZ.
+اكتب تحليلاً عربياً قصيراً ودقيقاً اعتماداً حصراً على بيانات المباراة.
+لا تخترع أحداثاً أو إحصائيات أو أسماء لاعبين أو أسباباً تكتيكية.
+النتيجة النهائية حقيقة مسجلة، أما تفسير الأداء فيجب أن يكون حذراً.
+أعد JSON صالحاً فقط بهذه المفاتيح: title وsummary وbody.
+title عنوان عربي موجز، summary ملخص من جملة واحدة، body تحليل من فقرتين إلى ثلاث.
+لا تضع Markdown ولا سياج كود ولا معلومات خارج JSON.`
+                },
+                {
+                  role: "user",
+                  content: JSON.stringify({
+                    home,
+                    away,
+                    league,
+                    date,
+                    finalScore: `${score[0]}-${score[1]}`
+                  })
+                }
+              ]
+            }
+          );
+
+          const raw = String(aiResult.response || aiResult.output || "").trim();
+          const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+          let article;
+
+          try {
+            article = JSON.parse(cleaned);
+          } catch {
+            continue;
+          }
+
+          const title = String(article.title || "").trim().slice(0, 160);
+          const summary = String(article.summary || "").trim().slice(0, 350);
+          const content = String(article.body || "").trim().slice(0, 4000);
+
+          if (!title || !summary || !content) continue;
+
+          const id = crypto.randomUUID();
+          const createdAt = new Date().toISOString();
+
+          await env.NEWS_DB.prepare(
+            "INSERT OR IGNORE INTO news_articles (id, title, summary, body, category, match_key, source_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(
+            id, title, summary, content, "تحليل كروي",
+            matchKey, sourceHash, createdAt
+          ).run();
+
+          const saved = await env.NEWS_DB.prepare(
+            "SELECT id FROM news_articles WHERE source_hash = ? LIMIT 1"
+          ).bind(sourceHash).first();
+
+          if (saved) published.push(saved.id);
+        }
+
+        return Response.json({
+          success: true,
+          published: published.length,
+          articleIds: published
+        }, { headers });
+      }
+
       const messages = Array.isArray(body.messages) ? body.messages : [];
 
       if (!messages.length)
