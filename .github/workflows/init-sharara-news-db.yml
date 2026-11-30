@@ -1,0 +1,49 @@
+name: Initialize Sharara News Database
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  initialize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create news articles table
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DB_ID: ${{ vars.SHARARA_NEWS_DB_ID }}
+        run: |
+          set -euo pipefail
+
+          test -n "$CF_TOKEN"
+          test -n "$CF_ACCOUNT"
+          test -n "$DB_ID"
+
+          SQL="CREATE TABLE IF NOT EXISTS news_articles (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            body TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'تحليل كروي',
+            match_key TEXT,
+            source_hash TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_news_articles_created_at
+          ON news_articles(created_at);"
+
+          jq -n --arg sql "$SQL" '{sql: $sql}' > /tmp/news-query.json
+
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data @/tmp/news-query.json \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database/$DB_ID/query" \
+            -o /tmp/news-result.json
+
+          jq -e '.success == true' /tmp/news-result.json >/dev/null
+          echo "Sharara News articles table is ready."
