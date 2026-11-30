@@ -28,7 +28,7 @@ jobs:
             -X PUT \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/sharara-ai-brain" \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            -F 'metadata={"main_module":"index.js","compatibility_date":"2026-11-15","bindings":[{"type":"ai","name":"AI"}]};type=application/json' \
+            -F 'metadata={"main_module":"index.js","compatibility_date":"2026-11-15","bindings":[{"type":"ai","name":"AI"},{"type":"d1","name":"NEWS_DB","database_id":"${{ vars.SHARARA_NEWS_DB_ID }}"}]};type=application/json' \
             -F 'index.js=@sharara-ai-brain/index.js;type=application/javascript+module' \
             -o "$RESPONSE_FILE"
 
