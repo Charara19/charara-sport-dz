@@ -1,0 +1,55 @@
+name: Bind Sharara News D1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add Sharara News D1 binding safely
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DB_ID: ${{ vars.SHARARA_NEWS_DB_ID }}
+        run: |
+          set -euo pipefail
+
+          test -n "$CF_TOKEN"
+          test -n "$CF_ACCOUNT"
+          [[ "$DB_ID" =~ ^[0-9a-fA-F-]{36}$ ]]
+
+          API="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/sharara-ai-brain/settings"
+
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            "$API" -o /tmp/current.json
+
+          jq -e '.success == true' /tmp/current.json >/dev/null
+
+          jq --arg db "$DB_ID" '
+            {
+              bindings: (
+                [.result.bindings[]? | select(.name != "NEWS_DB")]
+                + [{
+                    type: "d1",
+                    name: "NEWS_DB",
+                    database_id: $db
+                  }]
+              )
+            }
+          ' /tmp/current.json > /tmp/patch.json
+
+          curl --fail-with-body --silent --show-error \
+            -X PATCH \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -F "settings=$(cat /tmp/patch.json);type=application/json" \
+            "$API" -o /tmp/updated.json
+
+          jq -e '.success == true' /tmp/updated.json >/dev/null
+
+          echo "Sharara News D1 binding completed."
+          jq '{bindings: [.result.bindings[]? | {name, type}]}' /tmp/updated.json
