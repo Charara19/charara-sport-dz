@@ -26,6 +26,7 @@ import * as NavigationBar from 'expo-navigation-bar';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
+import mobileAds, { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -3328,6 +3329,12 @@ const VARPage = ({ matches, varMedia, setVarMedia, varCase, setVarCase, varSelec
 };
 
 export default function App() {
+  useEffect(() => {
+    mobileAds().initialize().catch(error => {
+      console.log('تعذر تهيئة AdMob:', error);
+    });
+  }, []);
+
   const [tab, setTab] = useState('الرئيسية');
   const [shararaAIMessage, setShararaAIMessage] = useState('');
   const [shararaAIMessages, setShararaAIMessages] = useState([]);
@@ -7038,6 +7045,15 @@ const maxCol = Math.max(...pitchPlayers.map(p => p.col));
         </View>
       </Modal>
 
+
+      <View style={{ minHeight: 58, alignItems: 'center', justifyContent: 'center', backgroundColor: BG }}>
+        <BannerAd
+          unitId={TestIds.BANNER}
+          size={BannerAdSize.BANNER}
+          requestOptions={{ requestNonPersonalizedAdsOnly: true }}
+          onAdFailedToLoad={error => console.log('AdMob banner error:', error.message)}
+        />
+      </View>
 
       <View style={styles.bottomNav}>
         {tabs.map((item, index) => {

@@ -48,6 +48,12 @@
           "enforceContrast": false,
           "barStyle": "light"
         }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-5816428551504322~6404491667"
+        }
       ]
     ],
     "extra": {
